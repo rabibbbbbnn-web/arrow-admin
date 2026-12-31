@@ -1,0 +1,45 @@
+<!doctype html><html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Arrow Mukti Admin</title>
+<style>*{box-sizing:border-box}body{font:16px system-ui,sans-serif;background:#0f1020;color:#fff;max-width:460px;margin:auto;padding:16px}
+input,button{width:100%;font:inherit;padding:12px;border-radius:10px;border:0;margin:6px 0}button{background:#6c3aff;color:#fff;font-weight:700}
+.g{display:grid;grid-template-columns:1fr 1fr;gap:10px}.c{background:#1c1e38;border-radius:14px;padding:14px}.c b{display:block;font-size:30px;color:#ffcc00}</style></head><body>
+<h2>Arrow Mukti Admin</h2>
+<form id="lf"><input id="em" type="email" placeholder="ইমেইল" required><input id="pw" type="password" placeholder="পাসওয়ার্ড" required><button>লগইন</button></form>
+<div id="app" hidden>
+<div class="g"><div class="c">মোট ইনস্টল<b id="all">–</b></div><div class="c">আজ অ্যাক্টিভ<b id="day">–</b></div><div class="c">এখন অনলাইন<b id="on">–</b></div><div class="c">বিজ্ঞাপন দেখা<b id="ads">–</b></div></div>
+<button id="rf">রিফ্রেশ</button>
+<h3>গেম নিয়ন্ত্রণ</h3>
+<label>প্রতি লেভেলে লাইফ<input id="lives" type="number" min="1" max="10" value="3"></label>
+<label>বিজ্ঞাপন দেখলে লাইফ<input id="reward" type="number" min="1" max="10" value="1"></label>
+<label>সবার জন্য বার্তা<input id="message"></label>
+<label><input id="maintenance" type="checkbox" style="width:auto"> গেম সাময়িক বন্ধ (মেইনটেন্যান্স)</label>
+<button id="sv">সেভ করুন</button></div>
+<p id="st"></p>
+<script>
+const KEY='AIzaSyDgcuwhlk7sb31Z4QwNyeRjS3vomNGrL1s',DB='https://firestore.googleapis.com/v1/projects/arrow-mukti/databases/(default)/documents';
+const $=i=>document.getElementById(i);let tok='';
+const say=t=>$('st').textContent=t,H=()=>({Authorization:'Bearer '+tok});
+$('lf').onsubmit=async e=>{e.preventDefault();say('অপেক্ষা করুন…');
+ try{const r=await fetch('https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key='+KEY,{method:'POST',body:JSON.stringify({email:$('em').value,password:$('pw').value,returnSecureToken:true})});
+ const j=await r.json();if(!r.ok)return say('লগইন হয়নি: '+j.error.message);tok=j.idToken;$('lf').hidden=true;$('app').hidden=false;say('');await load();stats()}catch(x){say('ইন্টারনেট সমস্যা')}};
+async function agg(since){
+ const q={from:[{collectionId:'players'}]};
+ if(since)q.where={fieldFilter:{field:{fieldPath:'lastSeen'},op:'GREATER_THAN_OR_EQUAL',value:{timestampValue:since.toISOString()}}};
+ const a=[{alias:'n',count:{}}];if(!since)a.push({alias:'ads',sum:{field:{fieldPath:'adViews'}}});
+ const r=await fetch(DB+':runAggregationQuery',{method:'POST',headers:H(),body:JSON.stringify({structuredAggregationQuery:{structuredQuery:q,aggregations:a}})});
+ if(!r.ok)throw r.status;return (await r.json())[0].result.aggregateFields;
+}
+async function stats(){
+ if(!tok)return;
+ try{const d=new Date();d.setHours(0,0,0,0);
+  const [a,t,o]=await Promise.all([agg(),agg(d),agg(new Date(Date.now()-300000))]);
+  $('all').textContent=a.n.integerValue;$('ads').textContent=a.ads.integerValue||0;$('day').textContent=t.n.integerValue;$('on').textContent=o.n.integerValue;say('আপডেট: '+new Date().toLocaleTimeString())}
+ catch(x){say('তথ্য আনা যায়নি ('+x+')। আবার লগইন করুন।')}
+}
+async function load(){const r=await fetch(DB+'/config/game');if(!r.ok)return;const f=(await r.json()).fields||{};
+ for(const k of ['lives','reward'])if(f[k])$(k).value=f[k].integerValue;
+ $('message').value=f.message?.stringValue||'';$('maintenance').checked=!!f.maintenance?.booleanValue}
+$('rf').onclick=stats;setInterval(stats,60000);
+$('sv').onclick=async()=>{const n=k=>({integerValue:String(Math.min(10,Math.max(1,parseInt($(k).value)||1)))});
+ const r=await fetch(DB+'/config/game',{method:'PATCH',headers:H(),body:JSON.stringify({fields:{lives:n('lives'),reward:n('reward'),message:{stringValue:$('message').value.trim()},maintenance:{booleanValue:$('maintenance').checked}}})});
+ say(r.ok?'সেভ হয়েছে':'সেভ হয়নি, আবার লগইন করুন')};
+</script></body></html>
